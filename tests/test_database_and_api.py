@@ -16,6 +16,7 @@ def isolated_client(tmp_path, monkeypatch):
     monkeypatch.setenv("ARGON_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("TELEGRAM_ENABLED", "false")
     monkeypatch.setenv("CLOUD_AI_ENABLED", "false")
+    monkeypatch.setenv("ADMIN_PASSWORD", "")
 
     from app.core.config import reload_settings
     reload_settings()
@@ -24,6 +25,48 @@ def isolated_client(tmp_path, monkeypatch):
     app = main.create_app()
     with TestClient(app) as client:
         yield client
+
+
+def test_admin_auth_and_secret_protection(tmp_path, monkeypatch):
+    monkeypatch.setenv("ARGON_DATA_DIR", str(tmp_path / "sec_data"))
+    monkeypatch.setenv("TELEGRAM_ENABLED", "false")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "99999:SECRET_TOKEN_XYZ")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "7367263671")
+    monkeypatch.setenv("ADMIN_USERNAME", "ibrohim_admin")
+    monkeypatch.setenv("ADMIN_PASSWORD", "SuperSecret#2026")
+    monkeypatch.setenv("ADMIN_SESSION_SECRET", "session-secret-xyz")
+
+    from app.core.config import reload_settings
+    reload_settings()
+
+    import main
+    app = main.create_app()
+    with TestClient(app) as client:
+        # Public status must NOT leak tokens or chat IDs
+        st = client.get("/api/status").json()
+        assert st["admin_auth_required"] is True
+        assert st["is_admin"] is False
+        assert "token_masked" not in st["telegram"]
+        assert "allowed_chat_id" not in st["telegram"]
+
+        # Protected endpoints reject unauthenticated callers
+        assert client.get("/api/settings").status_code == 401
+        assert client.get("/api/telegram").status_code == 401
+        assert client.get("/api/admin/overview").status_code == 401
+        assert client.get("/api/tools").status_code == 401
+        assert client.get("/api/backups").status_code == 401
+
+        # Wrong password rejected
+        bad = client.post("/api/admin/login", json={"username": "ibrohim_admin", "password": "wrong"})
+        assert bad.status_code == 401
+
+        # Valid login returns Bearer token
+        good = client.post("/api/admin/login", json={"username": "ibrohim_admin", "password": "SuperSecret#2026"})
+        assert good.status_code == 200
+        tok = good.json()["token"]
+        ov = client.get("/api/admin/overview", headers={"Authorization": f"Bearer {tok}"})
+        assert ov.status_code == 200
+        assert "telegram_users" in ov.json()
 
 
 def test_health_and_status(isolated_client):

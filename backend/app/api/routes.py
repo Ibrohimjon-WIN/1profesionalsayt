@@ -1,4 +1,4 @@
-"""FastAPI routes for ARGON AGENT."""
+"""FastAPI routes for ARGON AGENT (with strict Admin auth & secret protection)."""
 
 from __future__ import annotations
 
@@ -7,12 +7,15 @@ import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 
 from app.core.config import get_settings, mask_secret, update_env_values
 from app.core.paths import ensure_runtime_directories
 from app.models.schemas import (
+    AdminBroadcastRequest,
+    AdminLoginRequest,
+    AdminUserActionRequest,
     ApprovalDecisionRequest,
     ChatRequest,
     ConversationCreateRequest,
@@ -23,6 +26,13 @@ from app.models.schemas import (
     SettingsUpdateRequest,
     TelegramTestRequest,
     ToolExecuteRequest,
+)
+from app.security.auth import (
+    create_admin_token,
+    is_admin_auth_configured,
+    is_request_admin,
+    require_admin,
+    verify_admin_credentials,
 )
 from app.security.policy import evaluate_tool_permission
 from app.services.backup import create_backup_archive, list_backups, restore_backup_archive
@@ -53,18 +63,119 @@ async def system_status(request: Request) -> dict[str, Any]:
         app_settings=app_settings,
     )
     ollama = await st.ollama.get_status()
+    tg_status = st.telegram.status()
+    # Public status never exposes tokens, chat IDs, user IDs, or webhook URLs
     return {
         "connectivity": conn,
         "hardware": metrics,
         "active_route": {
             "provider": route.provider,
             "model": route.model,
-            "reason": route.reason,
+            "reason": route.reason if is_request_admin(request) else "",
         },
         "ai_mode": app_settings.get("ai_mode", "auto"),
-        "ollama": ollama,
-        "telegram": st.telegram.status(),
+        "ollama": {
+            "installed": ollama["installed"],
+            "running": ollama["running"],
+            "version": ollama["version"],
+        },
+        "telegram": {
+            "enabled": tg_status["enabled"],
+            "running": tg_status["running"],
+        },
+        "admin_auth_required": is_admin_auth_configured(),
+        "is_admin": is_request_admin(request),
     }
+
+
+# Secret Admin Authentication & Management
+@router.post("/admin/login")
+async def admin_login(body: AdminLoginRequest) -> dict[str, Any]:
+    if not is_admin_auth_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="Admin credentials are not configured on this server.",
+        )
+    if not verify_admin_credentials(body.username, body.password):
+        raise HTTPException(status_code=401, detail="Invalid admin username or password.")
+    return create_admin_token(body.username.strip())
+
+
+@router.get("/admin/verify")
+async def admin_verify(admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+    return {"authenticated": True, "username": admin.get("sub", "admin")}
+
+
+@router.get("/admin/overview")
+async def admin_overview(request: Request, _admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+    st = _state(request)
+    dirs = ensure_runtime_directories()
+    log_file = dirs["logs"] / "argon_agent.log"
+    recent_lines: list[str] = []
+    if log_file.exists():
+        recent_lines = log_file.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]
+
+    s = get_settings()
+    return {
+        "telegram_status": st.telegram.status(),
+        "telegram_users": await st.db.list_telegram_users(),
+        "telegram_logs": await st.db.list_telegram_logs(40),
+        "tasks": await st.db.list_tasks(30),
+        "tool_logs": await st.db.list_tool_logs(40),
+        "recent_server_logs": recent_lines,
+        "secrets_configured": {
+            "cloud_api_key": bool(s.cloud_api_key and not s.cloud_api_key.startswith("YOUR_")),
+            "telegram_bot_token": bool(s.telegram_bot_token and not s.telegram_bot_token.startswith("YOUR_")),
+            "admin_password": is_admin_auth_configured(),
+        },
+    }
+
+
+@router.post("/admin/telegram/users/{user_id}/action")
+async def admin_telegram_user_action(
+    request: Request,
+    user_id: str,
+    body: AdminUserActionRequest,
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    st = _state(request)
+    target = await st.db.get_telegram_user(user_id)
+    if not target:
+        raise HTTPException(status_code=404, detail="Telegram user not found")
+
+    new_status = {"approve": "approved", "reject": "rejected", "block": "blocked"}[body.action]
+    updated = await st.db.upsert_telegram_user(
+        user_id, target["chat_id"], status=new_status, reg_step="none"
+    )
+    if st.telegram.running:
+        msg_map = {
+            "approved": "Tabriklaymiz! Arizangiz admin tomonidan tasdiqlandi. /start bosing.",
+            "rejected": "Kechirasiz, arizangiz admin tomonidan rad etildi.",
+            "blocked": "Sizning botga kirishingiz admin tomonidan bloklandi.",
+        }
+        try:
+            await st.telegram.send_message(target["chat_id"], msg_map[new_status])
+        except Exception:
+            pass
+    return {"ok": True, "user": updated}
+
+
+@router.post("/admin/telegram/broadcast")
+async def admin_telegram_broadcast(
+    request: Request,
+    body: AdminBroadcastRequest,
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    st = _state(request)
+    users = await st.db.list_telegram_users("approved")
+    sent = 0
+    for u in users:
+        try:
+            await st.telegram.send_message(u["chat_id"], body.message)
+            sent += 1
+        except Exception:
+            pass
+    return {"ok": True, "sent_count": sent}
 
 
 # Conversations
@@ -115,6 +226,9 @@ async def chat_stream(request: Request, body: ChatRequest):
         conv = await st.db.create_conversation(title="New Chat")
         conv_id = conv["id"]
 
+    # Server/PC tool execution is strictly restricted to authenticated Admin
+    can_execute_tools = body.execute_tools and is_request_admin(request)
+
     async def event_generator():
         attachments = [a.model_dump() for a in body.attachments]
         async for event in st.orchestrator.run_chat_stream(
@@ -124,7 +238,7 @@ async def chat_stream(request: Request, body: ChatRequest):
             requested_model=body.model,
             attachments=attachments,
             allow_cloud_files=body.allow_cloud_files,
-            execute_tools_flag=body.execute_tools,
+            execute_tools_flag=can_execute_tools,
         ):
             if await request.is_disconnected():
                 if event.get("task_id"):
@@ -143,7 +257,10 @@ async def stop_task(request: Request, task_id: str) -> dict[str, Any]:
 
 @router.post("/approvals/{approval_id}")
 async def resolve_approval(
-    request: Request, approval_id: str, body: ApprovalDecisionRequest
+    request: Request,
+    approval_id: str,
+    body: ApprovalDecisionRequest,
+    _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
     ok = _state(request).orchestrator.resolve_approval(approval_id, body.approved, body.note)
     if not ok:
@@ -152,7 +269,7 @@ async def resolve_approval(
 
 
 @router.get("/tasks")
-async def list_tasks(request: Request) -> dict[str, Any]:
+async def list_tasks(request: Request, _admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
     db = _state(request).db
     return {
         "tasks": await db.list_tasks(50),
@@ -174,16 +291,16 @@ async def upload_attachment(file: UploadFile = File(...)) -> dict[str, Any]:
         content = ""
     return {
         "name": safe_name,
-        "path": str(dest),
+        "path": safe_name,
         "mime_type": file.content_type or "application/octet-stream",
         "size_bytes": len(raw),
         "content": content,
     }
 
 
-# Tools
+# Tools (Protected)
 @router.get("/tools")
-async def get_tools(request: Request) -> dict[str, Any]:
+async def get_tools(request: Request, _admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
     db = _state(request).db
     settings = await db.get_all_settings()
     return {
@@ -194,7 +311,11 @@ async def get_tools(request: Request) -> dict[str, Any]:
 
 
 @router.post("/tools/execute")
-async def direct_execute_tool(request: Request, body: ToolExecuteRequest) -> dict[str, Any]:
+async def direct_execute_tool(
+    request: Request,
+    body: ToolExecuteRequest,
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
     st = _state(request)
     settings = await st.db.get_all_settings()
     validation = evaluate_tool_permission(
@@ -234,15 +355,16 @@ async def get_models(request: Request) -> dict[str, Any]:
     app_settings = await st.db.get_all_settings()
     ollama_info = await st.ollama.get_catalog_with_recommendations()
     s = get_settings()
+    admin_ok = is_request_admin(request)
     return {
         **ollama_info,
         "cloud": {
             "enabled": bool(app_settings.get("cloud_ai_enabled", s.cloud_ai_enabled)),
             "provider_name": app_settings.get("cloud_provider_name", s.cloud_provider_name),
-            "base_url": app_settings.get("cloud_api_base_url", s.cloud_api_base_url),
+            "base_url": app_settings.get("cloud_api_base_url", s.cloud_api_base_url) if admin_ok else "",
             "active_model": app_settings.get("active_cloud_model", s.default_cloud_model),
             "api_key_configured": bool(s.cloud_api_key and not s.cloud_api_key.startswith("YOUR_")),
-            "api_key_masked": mask_secret(s.cloud_api_key),
+            "api_key_masked": mask_secret(s.cloud_api_key) if admin_ok else "",
         },
         "active_local_model": app_settings.get("active_local_model", s.default_local_model),
         "ai_mode": app_settings.get("ai_mode", s.ai_mode),
@@ -250,12 +372,14 @@ async def get_models(request: Request) -> dict[str, Any]:
 
 
 @router.post("/models/ollama/start")
-async def start_ollama_daemon(request: Request) -> dict[str, Any]:
+async def start_ollama_daemon(request: Request, _admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
     return await _state(request).ollama.start_daemon()
 
 
 @router.post("/models/ollama/pull")
-async def pull_ollama_model(request: Request, body: OllamaPullRequest):
+async def pull_ollama_model(
+    request: Request, body: OllamaPullRequest, _admin: dict[str, Any] = Depends(require_admin)
+):
     ollama = _state(request).ollama
 
     async def gen():
@@ -270,13 +394,17 @@ async def pull_ollama_model(request: Request, body: OllamaPullRequest):
 
 
 @router.post("/models/ollama/unload")
-async def unload_ollama_model(request: Request, body: OllamaModelActionRequest) -> dict[str, Any]:
+async def unload_ollama_model(
+    request: Request, body: OllamaModelActionRequest, _admin: dict[str, Any] = Depends(require_admin)
+) -> dict[str, Any]:
     ok = await _state(request).ollama.unload_model(body.model)
     return {"ok": ok}
 
 
 @router.delete("/models/ollama/{model_name:path}")
-async def delete_ollama_model(request: Request, model_name: str) -> dict[str, Any]:
+async def delete_ollama_model(
+    request: Request, model_name: str, _admin: dict[str, Any] = Depends(require_admin)
+) -> dict[str, Any]:
     ok = await _state(request).ollama.delete_model(model_name)
     if not ok:
         raise HTTPException(status_code=400, detail=f"Failed to delete model {model_name}")
@@ -284,15 +412,17 @@ async def delete_ollama_model(request: Request, model_name: str) -> dict[str, An
 
 
 @router.post("/models/cloud/test")
-async def test_cloud_connection(request: Request) -> dict[str, Any]:
+async def test_cloud_connection(request: Request, _admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
     st = _state(request)
     app_settings = await st.db.get_all_settings()
     return await st.cloud.test_connection(app_settings)
 
 
-# Settings & Memory
+# Settings & Memory (Protected)
 @router.get("/settings")
-async def get_all_settings_endpoint(request: Request) -> dict[str, Any]:
+async def get_all_settings_endpoint(
+    request: Request, _admin: dict[str, Any] = Depends(require_admin)
+) -> dict[str, Any]:
     st = _state(request)
     app_settings = await st.db.get_all_settings()
     s = get_settings()
@@ -314,7 +444,11 @@ async def get_all_settings_endpoint(request: Request) -> dict[str, Any]:
 
 
 @router.put("/settings")
-async def update_settings_endpoint(request: Request, body: SettingsUpdateRequest) -> dict[str, Any]:
+async def update_settings_endpoint(
+    request: Request,
+    body: SettingsUpdateRequest,
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
     st = _state(request)
     updated_settings = await st.db.get_all_settings()
     if body.settings:
@@ -341,7 +475,6 @@ async def update_settings_endpoint(request: Request, body: SettingsUpdateRequest
     }
     if safe_env_updates:
         update_env_values(safe_env_updates)
-        # Restart Telegram bot if Telegram config changed
         if any(k.startswith("TELEGRAM_") for k in safe_env_updates):
             await st.telegram.stop()
             st.telegram.start()
@@ -350,27 +483,31 @@ async def update_settings_endpoint(request: Request, body: SettingsUpdateRequest
 
 
 @router.get("/memory")
-async def list_memory(request: Request) -> dict[str, Any]:
+async def list_memory(request: Request, _admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
     return {"memories": await _state(request).db.list_memories()}
 
 
 @router.post("/memory")
-async def upsert_memory(request: Request, body: MemoryUpsertRequest) -> dict[str, Any]:
+async def upsert_memory(
+    request: Request, body: MemoryUpsertRequest, _admin: dict[str, Any] = Depends(require_admin)
+) -> dict[str, Any]:
     item = await _state(request).db.upsert_memory(body.category, body.key, body.value)
     return {"memory": item}
 
 
 @router.delete("/memory/{memory_id}")
-async def delete_memory(request: Request, memory_id: str) -> dict[str, Any]:
+async def delete_memory(
+    request: Request, memory_id: str, _admin: dict[str, Any] = Depends(require_admin)
+) -> dict[str, Any]:
     ok = await _state(request).db.delete_memory(memory_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Memory item not found")
     return {"ok": True}
 
 
-# Telegram Integration
+# Telegram Integration (Webhook public with secret; management protected by Admin)
 @router.get("/telegram")
-async def telegram_overview(request: Request) -> dict[str, Any]:
+async def telegram_overview(request: Request, _admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
     st = _state(request)
     return {
         "status": st.telegram.status(),
@@ -390,7 +527,7 @@ async def telegram_webhook(request: Request) -> dict[str, Any]:
 
 
 @router.post("/telegram/start")
-async def telegram_start(request: Request) -> dict[str, Any]:
+async def telegram_start(request: Request, _admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
     st = _state(request)
     update_env_values({"TELEGRAM_ENABLED": "true"})
     st.telegram.start()
@@ -398,7 +535,7 @@ async def telegram_start(request: Request) -> dict[str, Any]:
 
 
 @router.post("/telegram/stop")
-async def telegram_stop(request: Request) -> dict[str, Any]:
+async def telegram_stop(request: Request, _admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
     st = _state(request)
     update_env_values({"TELEGRAM_ENABLED": "false"})
     await st.telegram.stop()
@@ -406,29 +543,30 @@ async def telegram_stop(request: Request) -> dict[str, Any]:
 
 
 @router.post("/telegram/test")
-async def telegram_test(request: Request, body: TelegramTestRequest) -> dict[str, Any]:
+async def telegram_test(
+    request: Request, body: TelegramTestRequest, _admin: dict[str, Any] = Depends(require_admin)
+) -> dict[str, Any]:
     return await _state(request).telegram.notify_default_chat(body.message)
 
 
-# Connectivity explicit check
 @router.post("/connectivity/check")
 async def check_connectivity(request: Request) -> dict[str, Any]:
     return await _state(request).connectivity.check_now()
 
 
-# Portable Backup & Restore
+# Portable Backup & Restore (Protected)
 @router.get("/backups")
-async def get_backups() -> dict[str, Any]:
+async def get_backups(_admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
     return {"backups": list_backups()}
 
 
 @router.post("/backups/create")
-async def create_backup() -> dict[str, Any]:
+async def create_backup(_admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
     return {"backup": create_backup_archive()}
 
 
 @router.get("/backups/download/{filename}")
-async def download_backup(filename: str):
+async def download_backup(filename: str, _admin: dict[str, Any] = Depends(require_admin)):
     dirs = ensure_runtime_directories()
     safe_name = Path(filename).name
     target = dirs["backups"] / safe_name
@@ -438,7 +576,9 @@ async def download_backup(filename: str):
 
 
 @router.post("/backups/restore")
-async def restore_backup(file: UploadFile = File(...)) -> dict[str, Any]:
+async def restore_backup(
+    file: UploadFile = File(...), _admin: dict[str, Any] = Depends(require_admin)
+) -> dict[str, Any]:
     content = await file.read()
     try:
         return restore_backup_archive(content)

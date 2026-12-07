@@ -65,3 +65,16 @@ class ToolExecuteRequest(BaseModel):
 
 class TelegramTestRequest(BaseModel):
     message: str = "ARGON AGENT: Connection test successful."
+
+
+class AdminLoginRequest(BaseModel):
+    username: str = Field(..., min_length=1)
+    password: str = Field(..., min_length=1)
+
+
+class AdminUserActionRequest(BaseModel):
+    action: Literal["approve", "reject", "block"]
+
+
+class AdminBroadcastRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=3500)

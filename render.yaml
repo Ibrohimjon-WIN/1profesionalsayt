@@ -30,3 +30,9 @@ services:
         sync: false
       - key: TELEGRAM_RATE_LIMIT_PER_MIN
         value: "20"
+      - key: ADMIN_USERNAME
+        value: admin
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: ADMIN_SESSION_SECRET
+        sync: false

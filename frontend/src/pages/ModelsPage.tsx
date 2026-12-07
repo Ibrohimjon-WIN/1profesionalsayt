@@ -10,9 +10,15 @@ import {
   Zap,
 } from "lucide-react";
 import { api, streamPullOllamaModel } from "../services/api";
+import { TRANSLATIONS, type Lang } from "../i18n/translations";
 import type { ModelsOverview } from "../types";
 
-export const ModelsPage: React.FC<{ onStatusRefresh: () => void }> = ({ onStatusRefresh }) => {
+export const ModelsPage: React.FC<{
+  lang: Lang;
+  isAdmin: boolean;
+  onStatusRefresh: () => void;
+}> = ({ lang, isAdmin, onStatusRefresh }) => {
+  const t = TRANSLATIONS[lang];
   const [data, setData] = useState<ModelsOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [pullingModel, setPullingModel] = useState<string | null>(null);
@@ -94,13 +100,11 @@ export const ModelsPage: React.FC<{ onStatusRefresh: () => void }> = ({ onStatus
     <div className="page-container">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div>
-          <h2 className="page-title">AI Model Manager & Setup Wizard</h2>
-          <p className="page-subtitle">
-            Hardware-aware local Ollama models (Qwen 2.5, Qwen3, Llama, Gemma, DeepSeek) and Cloud AI providers.
-          </p>
+          <h2 className="page-title">{t.modelsTitle}</h2>
+          <p className="page-subtitle">{t.modelsSub}</p>
         </div>
         <button className="btn" onClick={load}>
-          <RefreshCw size={14} /> Refresh
+          <RefreshCw size={14} /> {t.refresh}
         </button>
       </div>
 
@@ -257,7 +261,7 @@ export const ModelsPage: React.FC<{ onStatusRefresh: () => void }> = ({ onStatus
                 <div style={{ marginTop: "auto", display: "flex", gap: 8 }}>
                   {item.installed ? (
                     <span className="badge badge-green">Installed</span>
-                  ) : (
+                  ) : isAdmin ? (
                     <button
                       className="btn btn-primary"
                       style={{ padding: "6px 11px", fontSize: 12 }}
@@ -266,6 +270,8 @@ export const ModelsPage: React.FC<{ onStatusRefresh: () => void }> = ({ onStatus
                     >
                       <Download size={13} /> Download
                     </button>
+                  ) : (
+                    <span className="badge">Local</span>
                   )}
                 </div>
               </div>
@@ -280,16 +286,23 @@ export const ModelsPage: React.FC<{ onStatusRefresh: () => void }> = ({ onStatus
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <Cloud size={18} color="var(--accent-green)" />
-              <strong>Cloud AI Provider ({data.cloud.provider_name})</strong>
+              <strong>{t.cloudProvider} ({data.cloud.provider_name})</strong>
             </div>
-            <button className="btn" onClick={handleTestCloud}>
-              <Zap size={14} /> Test Connection
-            </button>
+            {isAdmin && (
+              <button className="btn" onClick={handleTestCloud}>
+                <Zap size={14} /> Test Connection
+              </button>
+            )}
           </div>
           <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
             Status: <strong style={{ color: "var(--text-main)" }}>{data.cloud.enabled ? "Enabled" : "Disabled"}</strong> ·
-            Endpoint: <code>{data.cloud.base_url}</code> · Model: <code>{data.cloud.active_model}</code> ·
-            API Key: <code>{data.cloud.api_key_configured ? data.cloud.api_key_masked : "Not configured"}</code>
+            Model: <code>{data.cloud.active_model}</code>
+            {isAdmin && (
+              <>
+                {" "}· Endpoint: <code>{data.cloud.base_url}</code> · API Key:{" "}
+                <code>{data.cloud.api_key_configured ? data.cloud.api_key_masked : "Not configured"}</code>
+              </>
+            )}
           </div>
           {cloudTestResult && (
             <div style={{ fontSize: 12.5, color: "var(--accent-green)" }}>{cloudTestResult}</div>

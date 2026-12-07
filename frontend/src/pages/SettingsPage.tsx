@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Archive, Brain, Cloud, Download, Lock, Save, Trash2 } from "lucide-react";
-import { api, getApiBase } from "../services/api";
+import { api, getAdminToken, getApiBase } from "../services/api";
 import type { MemoryItem } from "../types";
 
 export const SettingsPage: React.FC<{ onStatusRefresh: () => void }> = ({ onStatusRefresh }) => {
@@ -302,7 +302,7 @@ export const SettingsPage: React.FC<{ onStatusRefresh: () => void }> = ({ onStat
             <a
               className="btn"
               style={{ padding: "4px 9px", fontSize: 12, textDecoration: "none" }}
-              href={`${getApiBase()}/api/backups/download/${encodeURIComponent(b.filename)}`}
+              href={`${getApiBase()}/api/backups/download/${encodeURIComponent(b.filename)}?token=${encodeURIComponent(getAdminToken())}`}
             >
               <Download size={12} /> Download
             </a>

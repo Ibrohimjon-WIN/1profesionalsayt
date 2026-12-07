@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { MarkdownMessage } from "../components/MarkdownMessage";
+import { TRANSLATIONS, type Lang } from "../i18n/translations";
 import { api, streamChat } from "../services/api";
 import { loadCachedMessages, saveCachedMessages } from "../services/cache";
 import type {
@@ -23,41 +24,21 @@ import type {
 } from "../types";
 
 interface ChatPageProps {
+  lang: Lang;
   conversationId: string | null;
   onConversationCreated: (id: string) => void;
   onRefreshConversations: () => void;
   status: SystemStatus | null;
 }
 
-const QUICK_PROMPTS = [
-  {
-    title: "System Diagnostics",
-    subtitle: "Check CPU, RAM, disk, and GPU status",
-    prompt: "Run system diagnostics and summarize my computer hardware status.",
-  },
-  {
-    title: "Create Desktop Folder",
-    subtitle: "Autonomous folder creation",
-    prompt: "Create a folder named My Projects on the desktop.",
-  },
-  {
-    title: "Find Python Files",
-    subtitle: "Search project and user files",
-    prompt: "Find all Python files on my computer.",
-  },
-  {
-    title: "Programming Help",
-    subtitle: "Debug, build APIs, or inspect logs",
-    prompt: "Write a clean FastAPI health-check endpoint with async error handling and explain it briefly.",
-  },
-];
-
 export const ChatPage: React.FC<ChatPageProps> = ({
+  lang,
   conversationId,
   onConversationCreated,
   onRefreshConversations,
   status,
 }) => {
+  const t = TRANSLATIONS[lang];
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
@@ -73,11 +54,21 @@ export const ChatPage: React.FC<ChatPageProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
+  const quickPrompts = [
+    { title: t.qpDiagTitle, subtitle: t.qpDiagSub, prompt: t.qpDiagPrompt },
+    { title: t.qpCodeTitle, subtitle: t.qpCodeSub, prompt: t.qpCodePrompt },
+    { title: t.qpWebTitle, subtitle: t.qpWebSub, prompt: t.qpWebPrompt },
+    { title: t.qpLinuxTitle, subtitle: t.qpLinuxSub, prompt: t.qpLinuxPrompt },
+  ];
+
   useEffect(() => {
-    api.getModels().then((m) => {
-      setModelsOverview(m);
-      setSelectedMode(m.ai_mode);
-    }).catch(() => {});
+    api
+      .getModels()
+      .then((m) => {
+        setModelsOverview(m);
+        setSelectedMode(m.ai_mode);
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -190,7 +181,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
     const currentAttachments = [...attachments];
     setAttachments([]);
     setIsStreaming(true);
-    setLiveStatus("Connecting to AI engine...");
+    setLiveStatus("...");
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -211,7 +202,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
           } else if (ev.type === "status") {
             setLiveStatus(ev.message);
           } else if (ev.type === "route") {
-            setLiveStatus(`Using ${ev.provider.toUpperCase()} (${ev.model})`);
+            setLiveStatus(`${ev.provider.toUpperCase()} (${ev.model})`);
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantId
@@ -232,7 +223,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
               )
             );
           } else if (ev.type === "tool_running") {
-            setLiveStatus(`Executing tool: ${ev.tool}...`);
+            setLiveStatus(`${ev.tool}...`);
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantId
@@ -252,11 +243,11 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                 m.id === assistantId
                   ? {
                       ...m,
-                      toolEvents: (m.toolEvents || []).some((t) => t.step === ev.step)
-                        ? (m.toolEvents || []).map((t) =>
-                            t.step === ev.step
-                              ? { ...t, status: ev.result?.ok ? "done" : "error", result: ev.result }
-                              : t
+                      toolEvents: (m.toolEvents || []).some((tItem) => tItem.step === ev.step)
+                        ? (m.toolEvents || []).map((tItem) =>
+                            tItem.step === ev.step
+                              ? { ...tItem, status: ev.result?.ok ? "done" : "error", result: ev.result }
+                              : tItem
                           )
                         : [
                             ...(m.toolEvents || []),
@@ -331,15 +322,14 @@ export const ChatPage: React.FC<ChatPageProps> = ({
           <div className="welcome-screen">
             <div className="welcome-badge">
               <Bot size={14} />
-              <span>ARGON AGENT · {status?.connectivity.online ? "ONLINE" : "OFFLINE"}</span>
+              <span>
+                {t.welcomeBadge} · {status?.connectivity.online ? t.onlineMode : t.offlineMode}
+              </span>
             </div>
-            <h1>Autonomous Personal AI Desktop Assistant</h1>
-            <p>
-              Execute local computer tasks, write and debug software, manage Ollama models offline,
-              or switch seamlessly to Cloud AI online.
-            </p>
+            <h1>{t.welcomeTitle}</h1>
+            <p>{t.welcomeSubtitle}</p>
             <div className="quick-grid">
-              {QUICK_PROMPTS.map((q) => (
+              {quickPrompts.map((q) => (
                 <button
                   key={q.title}
                   className="quick-card"
@@ -358,8 +348,8 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                 {msg.plan?.steps && msg.plan.steps.length > 0 && (
                   <div className="tool-card" style={{ marginBottom: 10 }}>
                     <div className="tool-card-head">
-                      <span>Execution Plan</span>
-                      <span className="badge badge-green">{msg.plan.steps.length} step(s)</span>
+                      <span>{t.execPlan}</span>
+                      <span className="badge badge-green">{msg.plan.steps.length}</span>
                     </div>
                     {msg.plan.steps.map((s, idx) => (
                       <div key={idx} style={{ color: "var(--text-muted)", fontSize: 12 }}>
@@ -373,10 +363,12 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                   <div key={app.approval_id} className="approval-card" style={{ marginBottom: 10 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
                       <ShieldAlert size={16} color="#F59E0B" />
-                      <span>Confirmation Required ({app.risk_level.toUpperCase()})</span>
+                      <span>
+                        {t.confirmRequired} ({app.risk_level.toUpperCase()})
+                      </span>
                     </div>
                     <div style={{ fontSize: 12.5 }}>
-                      Tool: <code>{app.tool}</code> — {app.reason}
+                      <code>{app.tool}</code> — {app.reason}
                     </div>
                     <pre
                       style={{
@@ -395,18 +387,18 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                           className="btn btn-primary"
                           onClick={() => handleApproval(msg.id, app, true)}
                         >
-                          <Check size={14} /> Approve & Execute
+                          <Check size={14} /> {t.approveBtn}
                         </button>
                         <button
                           className="btn btn-danger"
                           onClick={() => handleApproval(msg.id, app, false)}
                         >
-                          <X size={14} /> Reject
+                          <X size={14} /> {t.rejectBtn}
                         </button>
                       </div>
                     ) : (
                       <div style={{ fontSize: 12, color: app.approved ? "var(--accent-green)" : "var(--danger)" }}>
-                        {app.approved ? "Approved by user" : "Rejected by user"}
+                        {app.approved ? t.approvedText : t.rejectedText}
                       </div>
                     )}
                   </div>
@@ -416,27 +408,27 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                   <div className="tool-card" style={{ marginBottom: 10 }}>
                     <div className="tool-card-head">
                       <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                        <Terminal size={13} /> Tool Activity
+                        <Terminal size={13} /> {t.toolActivity}
                       </span>
                     </div>
-                    {msg.toolEvents.map((t) => (
-                      <div key={t.step} style={{ marginBottom: 6 }}>
+                    {msg.toolEvents.map((evItem) => (
+                      <div key={evItem.step} style={{ marginBottom: 6 }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                          <span>#{t.step}</span>
-                          <strong>{t.tool}</strong>
+                          <span>#{evItem.step}</span>
+                          <strong>{evItem.tool}</strong>
                           <span
                             className={`badge ${
-                              t.status === "done"
+                              evItem.status === "done"
                                 ? "badge-green"
-                                : t.status === "error"
+                                : evItem.status === "error"
                                 ? "badge-warn"
                                 : ""
                             }`}
                           >
-                            {t.status}
+                            {evItem.status}
                           </span>
                         </div>
-                        {t.result && (
+                        {evItem.result && (
                           <pre
                             style={{
                               marginTop: 4,
@@ -449,7 +441,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                               borderRadius: 6,
                             }}
                           >
-                            {JSON.stringify(t.result, null, 2)}
+                            {JSON.stringify(evItem.result, null, 2)}
                           </pre>
                         )}
                       </div>
@@ -532,7 +524,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                   onChange={(e) => setAllowCloudFiles(e.target.checked)}
                 />
                 <AlertTriangle size={12} color="#F59E0B" />
-                <span>Authorize sending attached file text to Cloud AI</span>
+                <span>{t.authorizeCloudFiles}</span>
               </label>
             </div>
           )}
@@ -548,7 +540,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                 sendMessage();
               }
             }}
-            placeholder="Give ARGON AGENT a task or ask an IT/programming question... (Enter to send)"
+            placeholder={t.inputPlaceholder}
           />
 
           <div className="input-toolbar">
@@ -563,7 +555,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
               <button
                 className="btn-icon"
                 type="button"
-                title="Attach file (code, text, PDF, DOCX)"
+                title="Attach"
                 onClick={() => fileInputRef.current?.click()}
               >
                 <Paperclip size={15} />
@@ -573,20 +565,18 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                 className="select-clean"
                 value={selectedMode}
                 onChange={(e) => setSelectedMode(e.target.value as "auto" | "local" | "cloud")}
-                title="AI Operating Mode"
               >
-                <option value="auto">Mode: Auto</option>
-                <option value="local">Mode: Local Only</option>
-                <option value="cloud">Mode: Cloud Only</option>
+                <option value="auto">{t.modeAuto}</option>
+                <option value="local">{t.modeLocal}</option>
+                <option value="cloud">{t.modeCloud}</option>
               </select>
 
               <select
-                className="select-clean"
+                className="select-clean hide-xs"
                 value={selectedModel}
                 onChange={(e) => setSelectedModel(e.target.value)}
-                title="Model Selector"
               >
-                <option value="">Default Model</option>
+                <option value="">{t.defaultModel}</option>
                 {modelsOverview?.installed_models.map((m) => (
                   <option key={m.name} value={m.name}>
                     Local: {m.name} ({m.size_gb} GB)
@@ -604,7 +594,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
               {isStreaming ? (
                 <button className="btn btn-danger" type="button" onClick={handleStop}>
                   <Square size={14} />
-                  <span>STOP</span>
+                  <span>{t.stop}</span>
                 </button>
               ) : (
                 <button
@@ -614,7 +604,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                   onClick={() => sendMessage()}
                 >
                   <Send size={14} />
-                  <span>Send</span>
+                  <span>{t.send}</span>
                 </button>
               )}
             </div>

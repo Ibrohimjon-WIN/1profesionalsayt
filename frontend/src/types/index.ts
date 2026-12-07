@@ -1,4 +1,4 @@
-export type NavPage = "chat" | "models" | "tools" | "telegram" | "settings";
+export type NavPage = "chat" | "models" | "tools" | "telegram" | "settings" | "admin";
 
 export interface SystemStatus {
   connectivity: {
@@ -39,10 +39,15 @@ export interface SystemStatus {
     installed: boolean;
     running: boolean;
     version: string;
-    base_url: string;
-    install_instructions: string;
+    base_url?: string;
+    install_instructions?: string;
   };
-  telegram: TelegramStatus;
+  telegram: {
+    enabled: boolean;
+    running: boolean;
+  };
+  admin_auth_required?: boolean;
+  is_admin?: boolean;
 }
 
 export interface Conversation {

@@ -1,0 +1,62 @@
+{
+  "name": "argon-agent-desktop",
+  "version": "1.0.0",
+  "author": "ARGON AGENT",
+  "description": "ARGON AGENT Autonomous AI Desktop Assistant",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dev": "set ARGON_DEV=1 && electron .",
+    "pack": "electron-builder --dir",
+    "dist:win": "electron-builder --win portable dir"
+  },
+  "build": {
+    "appId": "com.argonagent.desktop",
+    "productName": "ARGON AGENT",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../backend",
+        "to": "backend",
+        "filter": [
+          "**/*",
+          "!**/.venv/**",
+          "!**/__pycache__/**",
+          "!**/*.pyc"
+        ]
+      },
+      {
+        "from": "../frontend/dist",
+        "to": "frontend/dist"
+      },
+      {
+        "from": "../config",
+        "to": "config"
+      },
+      {
+        "from": "../scripts",
+        "to": "scripts"
+      }
+    ],
+    "win": {
+      "signAndEditExecutable": false,
+      "target": [
+        "portable",
+        "dir"
+      ]
+    },
+    "portable": {
+      "artifactName": "ARGON-AGENT-Portable-${version}.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  }
+}

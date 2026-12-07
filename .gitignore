@@ -1,0 +1,32 @@
+# Environment & Secrets
+.env
+config/.env
+*.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+backend/.venv/
+.pytest_cache/
+
+# Node & Electron
+node_modules/
+frontend/node_modules/
+desktop/node_modules/
+frontend/dist/
+desktop/dist/
+desktop/release/
+dist/
+
+# Local Data & Logs
+data/*.db
+data/*.db-journal
+data/logs/*
+data/conversations/*
+data/backups/*
+!data/logs/.gitkeep
+!data/conversations/.gitkeep
+!data/backups/.gitkeep

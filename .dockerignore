@@ -1,0 +1,17 @@
+.env
+config/.env
+.git/
+backend/.venv/
+backend/__pycache__/
+**/__pycache__/
+*.pyc
+frontend/node_modules/
+desktop/
+scripts/
+tests/
+data/*.db
+data/*.db-journal
+data/logs/*
+data/conversations/*
+data/backups/*
+data/uploads/*

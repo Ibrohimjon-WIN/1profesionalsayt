@@ -95,6 +95,21 @@ CREATE TABLE IF NOT EXISTS telegram_logs (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS telegram_users (
+    user_id TEXT PRIMARY KEY,
+    chat_id TEXT NOT NULL,
+    username TEXT DEFAULT '',
+    full_name TEXT DEFAULT '',
+    phone TEXT DEFAULT '',
+    purpose TEXT DEFAULT '',
+    role TEXT NOT NULL DEFAULT 'user',
+    status TEXT NOT NULL DEFAULT 'pending',
+    reg_step TEXT NOT NULL DEFAULT 'none',
+    message_count INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_tasks_created ON task_executions(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_tool_logs_created ON tool_logs(created_at DESC);
@@ -522,3 +537,96 @@ class DatabaseManager:
                 "SELECT * FROM telegram_logs ORDER BY created_at DESC LIMIT ?", (limit,)
             ) as cur:
                 return [dict(row) for row in await cur.fetchall()]
+
+    # Telegram Users & Registration
+    async def get_telegram_user(self, user_id: str | int) -> dict[str, Any] | None:
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                "SELECT * FROM telegram_users WHERE user_id = ?", (str(user_id),)
+            ) as cur:
+                row = await cur.fetchone()
+                return dict(row) if row else None
+
+    async def upsert_telegram_user(
+        self,
+        user_id: str | int,
+        chat_id: str | int,
+        username: str = "",
+        full_name: str = "",
+        phone: str = "",
+        purpose: str = "",
+        role: str | None = None,
+        status: str | None = None,
+        reg_step: str | None = None,
+    ) -> dict[str, Any]:
+        uid = str(user_id)
+        cid = str(chat_id)
+        now = utc_now_iso()
+        existing = await self.get_telegram_user(uid)
+        if existing:
+            new_username = username or existing["username"]
+            new_full_name = full_name or existing["full_name"]
+            new_phone = phone or existing["phone"]
+            new_purpose = purpose or existing["purpose"]
+            new_role = role or existing["role"]
+            new_status = status or existing["status"]
+            new_step = reg_step if reg_step is not None else existing["reg_step"]
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    UPDATE telegram_users
+                    SET chat_id = ?, username = ?, full_name = ?, phone = ?,
+                        purpose = ?, role = ?, status = ?, reg_step = ?, updated_at = ?
+                    WHERE user_id = ?
+                    """,
+                    (cid, new_username, new_full_name, new_phone, new_purpose, new_role, new_status, new_step, now, uid),
+                )
+                await db.commit()
+        else:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    INSERT INTO telegram_users (
+                        user_id, chat_id, username, full_name, phone, purpose,
+                        role, status, reg_step, message_count, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                    """,
+                    (
+                        uid,
+                        cid,
+                        username,
+                        full_name,
+                        phone,
+                        purpose,
+                        role or "user",
+                        status or "pending",
+                        reg_step or "none",
+                        now,
+                        now,
+                    ),
+                )
+                await db.commit()
+        return await self.get_telegram_user(uid) or {}
+
+    async def increment_telegram_user_messages(self, user_id: str | int) -> None:
+        now = utc_now_iso()
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute(
+                "UPDATE telegram_users SET message_count = message_count + 1, updated_at = ? WHERE user_id = ?",
+                (now, str(user_id)),
+            )
+            await db.commit()
+
+    async def list_telegram_users(self, status_filter: str | None = None) -> list[dict[str, Any]]:
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            if status_filter:
+                cur = await db.execute(
+                    "SELECT * FROM telegram_users WHERE status = ? ORDER BY updated_at DESC",
+                    (status_filter,),
+                )
+            else:
+                cur = await db.execute("SELECT * FROM telegram_users ORDER BY updated_at DESC")
+            rows = await cur.fetchall()
+            return [dict(row) for row in rows]

@@ -94,3 +94,32 @@ async def test_telegram_authorization_and_rate_limit(tmp_path, monkeypatch):
     assert tg.check_rate_limit("-1004398922536") is True
     assert tg.check_rate_limit("-1004398922536") is True
     assert tg.check_rate_limit("-1004398922536") is False
+
+
+@pytest.mark.asyncio
+async def test_telegram_admin_registration_and_webhook_secret(tmp_path, monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "12345:TEST_TOKEN_SECRET")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "7367263671")
+    monkeypatch.setenv("TELEGRAM_ALLOWED_USER_IDS", "7367263671")
+    from app.core.config import reload_settings
+    reload_settings()
+
+    db = DatabaseManager(tmp_path / "tg_users.db")
+    await db.initialize()
+    conn = ConnectivityMonitor()
+    router = AIRouter(OllamaService(), CloudAIClient(), conn)
+    orch = AgentOrchestrator(db, router, conn)
+    tg = TelegramBotService(db, orch)
+
+    assert tg.is_admin("7367263671") is True
+    assert tg.is_admin("999999999") is False
+
+    # User registration upsert & approval
+    u = await db.upsert_telegram_user("999999999", "999999999", username="ali", full_name="Ali", status="pending")
+    assert u["status"] == "pending" and u["role"] == "user"
+    u2 = await db.upsert_telegram_user("999999999", "999999999", status="approved")
+    assert u2["status"] == "approved"
+
+    # Webhook secret validation
+    assert await tg.process_webhook_update({}, secret_header="wrong-secret") is False
+    assert await tg.process_webhook_update({}, secret_header=tg.webhook_secret()) is True

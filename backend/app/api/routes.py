@@ -374,8 +374,19 @@ async def telegram_overview(request: Request) -> dict[str, Any]:
     st = _state(request)
     return {
         "status": st.telegram.status(),
+        "users": await st.db.list_telegram_users(),
         "logs": await st.db.list_telegram_logs(50),
     }
+
+
+@router.post("/telegram/webhook")
+async def telegram_webhook(request: Request) -> dict[str, Any]:
+    secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+    payload = await request.json()
+    ok = await _state(request).telegram.process_webhook_update(payload, secret_header=secret)
+    if not ok:
+        raise HTTPException(status_code=403, detail="Invalid webhook secret")
+    return {"ok": True}
 
 
 @router.post("/telegram/start")

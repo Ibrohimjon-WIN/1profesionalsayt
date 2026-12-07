@@ -476,6 +476,7 @@ class AgentOrchestrator:
         attachments: list[dict[str, Any]] | None = None,
         on_approval_request: Any | None = None,
         on_task_started: Any | None = None,
+        execute_tools_flag: bool = True,
     ) -> dict[str, Any]:
         """Run agent turn for Telegram bot with interactive approval support."""
         tokens: list[str] = []
@@ -487,6 +488,7 @@ class AgentOrchestrator:
             conversation_id=conversation_id,
             user_message=user_message,
             attachments=attachments or [],
+            execute_tools_flag=execute_tools_flag,
             source="telegram",
         ):
             etype = event.get("type")

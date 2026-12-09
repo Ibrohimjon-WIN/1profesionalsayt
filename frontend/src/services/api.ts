@@ -26,36 +26,12 @@ export function getApiBase(): string {
   return "";
 }
 
-const ADMIN_TOKEN_KEY = "argon_admin_token";
-
-export function getAdminToken(): string {
-  try {
-    return sessionStorage.getItem(ADMIN_TOKEN_KEY) || "";
-  } catch {
-    return "";
-  }
-}
-
-export function setAdminToken(token: string): void {
-  try {
-    if (token) {
-      sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
-    } else {
-      sessionStorage.removeItem(ADMIN_TOKEN_KEY);
-    }
-  } catch {
-    // ignore
-  }
-}
-
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const base = getApiBase();
-  const token = getAdminToken();
   const res = await fetch(`${base}${path}`, {
     ...init,
     headers: {
       ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init?.headers || {}),
     },
   });
@@ -156,20 +132,24 @@ export const api = {
   },
 
   adminLogin: (username: string, password: string) =>
-    apiFetch<{ token: string; expires_at: number; username: string }>("/api/admin/login", {
+    apiFetch<{ ok: boolean; token: string; username: string; expires_in: number }>("/api/admin/login", {
       method: "POST",
       body: JSON.stringify({ username, password }),
     }),
-  adminVerify: () => apiFetch<{ authenticated: boolean; username: string }>("/api/admin/verify"),
-  adminOverview: () => apiFetch<any>("/api/admin/overview"),
-  adminUserAction: (userId: string, action: "approve" | "reject" | "block") =>
+  adminOverview: (token: string) =>
+    apiFetch<any>("/api/admin/overview", {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+  adminTelegramUserAction: (token: string, userId: string, action: "approve" | "reject" | "block") =>
     apiFetch<{ ok: boolean; user: any }>(`/api/admin/telegram/users/${encodeURIComponent(userId)}/action`, {
       method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify({ action }),
     }),
-  adminBroadcast: (message: string) =>
+  adminTelegramBroadcast: (token: string, message: string) =>
     apiFetch<{ ok: boolean; sent_count: number }>("/api/admin/telegram/broadcast", {
       method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify({ message }),
     }),
 };
@@ -187,13 +167,9 @@ export async function streamChat(
   signal?: AbortSignal
 ): Promise<void> {
   const base = getApiBase();
-  const token = getAdminToken();
   const res = await fetch(`${base}/api/chat/stream`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
     signal,
   });
@@ -230,13 +206,9 @@ export async function streamPullOllamaModel(
   onProgress: (ev: { status: string; percent?: number | null; error?: string }) => void
 ): Promise<void> {
   const base = getApiBase();
-  const token = getAdminToken();
   const res = await fetch(`${base}/api/models/ollama/pull`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ model }),
   });
   if (!res.ok || !res.body) {

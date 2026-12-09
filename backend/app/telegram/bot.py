@@ -99,13 +99,14 @@ class TelegramBotService:
 
     def status(self) -> dict[str, Any]:
         s = get_settings()
+        is_prod = s.argon_env.lower() == "production"
         return {
             "enabled": s.telegram_enabled,
             "configured": self._is_token_configured(),
             "token_masked": mask_secret(s.telegram_bot_token),
-            "allowed_chat_id": s.telegram_chat_id,
-            "allowed_user_ids": s.telegram_allowed_user_ids,
-            "admin_ids": sorted(self.admin_user_ids()),
+            "allowed_chat_id": mask_secret(s.telegram_chat_id) if is_prod else s.telegram_chat_id,
+            "allowed_user_ids": mask_secret(s.telegram_allowed_user_ids) if is_prod else s.telegram_allowed_user_ids,
+            "admin_ids": [] if is_prod else sorted(self.admin_user_ids()),
             "running": self.running,
             "mode": self.mode,
             "webhook_url": self.webhook_url,

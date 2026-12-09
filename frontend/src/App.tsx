@@ -1,15 +1,14 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { AdminLoginModal } from "./components/AdminLoginModal";
+import { AdminModal } from "./components/AdminModal";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
-import { loadSavedLang, saveLang, type Lang } from "./i18n/translations";
-import { AdminPanelPage } from "./pages/AdminPanelPage";
+import { loadSavedLang, saveLang, type LangCode } from "./i18n/translations";
 import { ChatPage } from "./pages/ChatPage";
 import { ModelsPage } from "./pages/ModelsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TelegramPage } from "./pages/TelegramPage";
 import { ToolsPage } from "./pages/ToolsPage";
-import { api, getAdminToken, setAdminToken } from "./services/api";
+import { api } from "./services/api";
 import {
   loadCachedConversations,
   removeCachedConversation,
@@ -18,26 +17,24 @@ import {
 import type { Conversation, NavPage, SystemStatus } from "./types";
 
 export const App: React.FC = () => {
-  const [lang, setLang] = useState<Lang>(() => loadSavedLang());
+  const [lang, setLang] = useState<LangCode>(() => loadSavedLang());
   const [activePage, setActivePage] = useState<NavPage>("chat");
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>(() => loadCachedConversations());
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [adminModalOpen, setAdminModalOpen] = useState(false);
-  const [isAdmin, setIsAdmin] = useState<boolean>(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
 
-  const handleChangeLang = (next: Lang) => {
-    setLang(next);
-    saveLang(next);
+  const handleChangeLang = (newLang: LangCode) => {
+    setLang(newLang);
+    saveLang(newLang);
   };
 
   const refreshStatus = useCallback(async () => {
     try {
       const s = await api.getStatus();
       setStatus(s);
-      setIsAdmin(Boolean(s.is_admin));
     } catch {
       // backend still starting
     }
@@ -51,20 +48,11 @@ export const App: React.FC = () => {
         saveCachedConversations(res.conversations);
       }
     } catch {
-      // keep cached conversations
+      // keep client-side cached conversations if backend is unreachable
     }
   }, [searchQuery]);
 
   useEffect(() => {
-    if (getAdminToken()) {
-      api
-        .adminVerify()
-        .then(() => setIsAdmin(true))
-        .catch(() => {
-          setAdminToken("");
-          setIsAdmin(false);
-        });
-    }
     refreshStatus();
     const timer = setInterval(refreshStatus, 6000);
     return () => clearInterval(timer);
@@ -74,7 +62,7 @@ export const App: React.FC = () => {
     refreshConversations();
   }, [refreshConversations]);
 
-  const handleNewChat = () => {
+  const handleNewChat = async () => {
     setActiveConversationId(null);
     setActivePage("chat");
   };
@@ -93,40 +81,10 @@ export const App: React.FC = () => {
     refreshStatus();
   };
 
-  const handleLogoClick = () => {
-    if (isAdmin && !status?.admin_auth_required) {
-      setActivePage("admin");
-      return;
-    }
-    if (isAdmin && getAdminToken()) {
-      setActivePage("admin");
-      return;
-    }
-    setAdminModalOpen(true);
-  };
-
-  const handleAdminAuthenticated = () => {
-    setIsAdmin(true);
-    setAdminModalOpen(false);
-    setActivePage("admin");
-    refreshStatus();
-  };
-
-  const handleAdminLogout = () => {
-    setAdminToken("");
-    setIsAdmin(false);
-    setActivePage("chat");
-    refreshStatus();
-  };
-
   return (
     <div className="app-shell">
       <Sidebar
         lang={lang}
-        isAdmin={isAdmin}
-        mobileOpen={mobileOpen}
-        onCloseMobile={() => setMobileOpen(false)}
-        onLogoClick={handleLogoClick}
         activePage={activePage}
         onSelectPage={setActivePage}
         conversations={conversations}
@@ -136,15 +94,21 @@ export const App: React.FC = () => {
         onNewChat={handleNewChat}
         onSelectConversation={setActiveConversationId}
         onDeleteConversation={handleDeleteConversation}
+        onLogoClick={() => {
+          setAdminOpen(true);
+          setMobileMenuOpen(false);
+        }}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
       <main className="main-column">
         <StatusBar
           lang={lang}
           onChangeLang={handleChangeLang}
-          onOpenMobileMenu={() => setMobileOpen(true)}
           status={status}
           onRefreshConnectivity={handleRefreshConnectivity}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
         />
 
         {activePage === "chat" && (
@@ -159,23 +123,13 @@ export const App: React.FC = () => {
             status={status}
           />
         )}
-        {activePage === "models" && (
-          <ModelsPage lang={lang} isAdmin={isAdmin} onStatusRefresh={refreshStatus} />
-        )}
-        {activePage === "tools" && isAdmin && <ToolsPage />}
-        {activePage === "telegram" && isAdmin && <TelegramPage />}
-        {activePage === "settings" && isAdmin && <SettingsPage onStatusRefresh={refreshStatus} />}
-        {activePage === "admin" && isAdmin && (
-          <AdminPanelPage lang={lang} onLogout={handleAdminLogout} />
-        )}
+        {activePage === "models" && <ModelsPage lang={lang} onStatusRefresh={refreshStatus} />}
+        {activePage === "tools" && <ToolsPage lang={lang} />}
+        {activePage === "telegram" && <TelegramPage lang={lang} />}
+        {activePage === "settings" && <SettingsPage lang={lang} onStatusRefresh={refreshStatus} />}
       </main>
 
-      <AdminLoginModal
-        open={adminModalOpen}
-        lang={lang}
-        onClose={() => setAdminModalOpen(false)}
-        onAuthenticated={handleAdminAuthenticated}
-      />
+      <AdminModal open={adminOpen} onClose={() => setAdminOpen(false)} lang={lang} />
     </div>
   );
 };

@@ -72,7 +72,7 @@ class AdminLoginRequest(BaseModel):
     password: str = Field(..., min_length=1)
 
 
-class AdminUserActionRequest(BaseModel):
+class AdminTelegramUserActionRequest(BaseModel):
     action: Literal["approve", "reject", "block"]
 
 

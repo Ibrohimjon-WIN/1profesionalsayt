@@ -8,7 +8,7 @@
     "start": "electron .",
     "dev": "set ARGON_DEV=1 && electron .",
     "pack": "electron-builder --dir",
-    "dist:win": "electron-builder --win portable dir"
+    "dist:win": "electron-builder --win nsis portable dir"
   },
   "build": {
     "appId": "com.argonagent.desktop",
@@ -47,9 +47,18 @@
     "win": {
       "signAndEditExecutable": false,
       "target": [
+        "nsis",
         "portable",
         "dir"
       ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "ARGON AGENT",
+      "artifactName": "ARGON-AGENT-Setup-${version}.exe"
     },
     "portable": {
       "artifactName": "ARGON-AGENT-Portable-${version}.exe"

@@ -7,20 +7,15 @@ import {
   Search,
   Send,
   Settings,
-  Shield,
   Trash2,
   Wrench,
   X,
 } from "lucide-react";
-import { TRANSLATIONS, type Lang } from "../i18n/translations";
+import { t, type LangCode } from "../i18n/translations";
 import type { Conversation, NavPage } from "../types";
 
 interface SidebarProps {
-  lang: Lang;
-  isAdmin: boolean;
-  mobileOpen: boolean;
-  onCloseMobile: () => void;
-  onLogoClick: () => void;
+  lang: LangCode;
   activePage: NavPage;
   onSelectPage: (page: NavPage) => void;
   conversations: Conversation[];
@@ -30,14 +25,13 @@ interface SidebarProps {
   onNewChat: () => void;
   onSelectConversation: (id: string) => void;
   onDeleteConversation: (id: string) => void;
+  onLogoClick: () => void;
+  mobileOpen: boolean;
+  onCloseMobile: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
   lang,
-  isAdmin,
-  mobileOpen,
-  onCloseMobile,
-  onLogoClick,
   activePage,
   onSelectPage,
   conversations,
@@ -47,31 +41,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onNewChat,
   onSelectConversation,
   onDeleteConversation,
+  onLogoClick,
+  mobileOpen,
+  onCloseMobile,
 }) => {
-  const t = TRANSLATIONS[lang];
-
-  const navItems: Array<{ id: NavPage; label: string; icon: React.ReactNode; adminOnly?: boolean }> = [
-    { id: "chat", label: t.navChat, icon: <MessageSquare size={16} /> },
-    { id: "models", label: t.navModels, icon: <Cpu size={16} /> },
-    { id: "tools", label: t.navTools, icon: <Wrench size={16} />, adminOnly: true },
-    { id: "telegram", label: t.navTelegram, icon: <Send size={16} />, adminOnly: true },
-    { id: "settings", label: t.navSettings, icon: <Settings size={16} />, adminOnly: true },
-    { id: "admin", label: t.navAdmin, icon: <Shield size={16} />, adminOnly: true },
+  const navItems: Array<{ id: NavPage; label: string; icon: React.ReactNode }> = [
+    { id: "chat", label: t(lang, "navChat"), icon: <MessageSquare size={16} /> },
+    { id: "models", label: t(lang, "navModels"), icon: <Cpu size={16} /> },
+    { id: "tools", label: t(lang, "navTools"), icon: <Wrench size={16} /> },
+    { id: "telegram", label: t(lang, "navTelegram"), icon: <Send size={16} /> },
+    { id: "settings", label: t(lang, "navSettings"), icon: <Settings size={16} /> },
   ];
-
-  const visibleNav = navItems.filter((item) => !item.adminOnly || isAdmin);
 
   return (
     <>
       {mobileOpen && <div className="sidebar-backdrop" onClick={onCloseMobile} />}
-      <aside className={`sidebar ${mobileOpen ? "open" : ""}`}>
+      <aside className={`sidebar ${mobileOpen ? "mobile-open" : ""}`}>
         <div className="sidebar-header">
           <div
             className="brand"
-            onClick={() => {
-              onLogoClick();
-              onCloseMobile();
-            }}
+            onClick={onLogoClick}
             style={{ cursor: "pointer" }}
             title="ARGON AGENT"
           >
@@ -80,12 +69,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
             <div>
               <div className="brand-title">ARGON AGENT</div>
-              <div className="brand-sub">{t.brandSub}</div>
+              <div className="brand-sub">{t(lang, "brandSub")}</div>
             </div>
           </div>
-          <button className="btn-icon mobile-only" onClick={onCloseMobile} type="button">
-            <X size={16} />
-          </button>
+          {mobileOpen && (
+            <button className="btn-icon mobile-menu-btn" onClick={onCloseMobile}>
+              <X size={16} />
+            </button>
+          )}
         </div>
 
         <div className="sidebar-actions">
@@ -97,12 +88,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }}
           >
             <Plus size={16} />
-            <span>{t.newChat}</span>
+            <span>{t(lang, "newChat")}</span>
           </button>
         </div>
 
         <nav className="sidebar-nav">
-          {visibleNav.map((item) => (
+          {navItems.map((item) => (
             <button
               key={item.id}
               className={`nav-item ${activePage === item.id ? "active" : ""}`}
@@ -118,21 +109,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </nav>
 
         <div className="history-section">
-          <div className="history-header">{t.chatHistory}</div>
+          <div className="history-header">{t(lang, "chatHistory")}</div>
           <div className="search-box">
             <Search size={13} color="#929B95" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder={t.searchChats}
+              placeholder={t(lang, "searchChats")}
             />
           </div>
 
           <div className="history-list">
             {conversations.length === 0 ? (
               <div style={{ fontSize: 12, color: "var(--text-muted)", padding: "8px 6px" }}>
-                {t.noConversations}
+                {t(lang, "noChats")}
               </div>
             ) : (
               conversations.map((conv) => (
@@ -152,7 +143,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </span>
                   <button
                     className="history-delete"
-                    title={t.deleteChat}
+                    title="Delete"
                     onClick={(e) => {
                       e.stopPropagation();
                       onDeleteConversation(conv.id);

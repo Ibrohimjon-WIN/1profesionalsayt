@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { Activity, Play, ShieldCheck, Wrench } from "lucide-react";
+import { t, type LangCode } from "../i18n/translations";
 import { api } from "../services/api";
 import type { ToolInfo } from "../types";
 
-export const ToolsPage: React.FC = () => {
+export const ToolsPage: React.FC<{ lang: LangCode }> = ({ lang }) => {
   const [tools, setTools] = useState<ToolInfo[]>([]);
   const [permissions, setPermissions] = useState<Record<string, boolean | string>>({});
   const [logs, setLogs] = useState<any[]>([]);
@@ -30,13 +31,11 @@ export const ToolsPage: React.FC = () => {
     <div className="page-container">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div>
-          <h2 className="page-title">Autonomous Tools & Execution Audit</h2>
-          <p className="page-subtitle">
-            Permission-gated computer automation engine with full execution history.
-          </p>
+          <h2 className="page-title">{t(lang, "toolsTitle")}</h2>
+          <p className="page-subtitle">{t(lang, "toolsSubtitle")}</p>
         </div>
         <button className="btn btn-primary" onClick={runDiagnostics}>
-          <Play size={14} /> Run System Diagnostics
+          <Play size={14} /> {t(lang, "runDiagnostics")}
         </button>
       </div>
 

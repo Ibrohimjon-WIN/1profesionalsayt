@@ -1,5 +1,5 @@
 const { app, BrowserWindow, dialog } = require("electron");
-const { spawn } = require("child_process");
+const { execFileSync, spawn } = require("child_process");
 const fs = require("fs");
 const http = require("http");
 const path = require("path");
@@ -21,26 +21,33 @@ function resolveProjectRoot() {
 
 function resolveDataDir(rootDir) {
   if (app.isPackaged) {
-    // Portable data sits alongside the portable executable when possible, else userData
-    const exeDir = process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(app.getPath("exe"));
-    const portableData = path.join(exeDir, "argon-data");
-    try {
-      fs.mkdirSync(portableData, { recursive: true });
-      return portableData;
-    } catch {
-      return path.join(app.getPath("userData"), "argon-data");
+    // Portable build stores data beside the .exe; NSIS-installed build preserves data in userData
+    if (process.env.PORTABLE_EXECUTABLE_DIR) {
+      const portableData = path.join(process.env.PORTABLE_EXECUTABLE_DIR, "argon-data");
+      try {
+        fs.mkdirSync(portableData, { recursive: true });
+        return portableData;
+      } catch {
+        // fallback below
+      }
     }
+    const userDataDir = path.join(app.getPath("userData"), "argon-data");
+    fs.mkdirSync(userDataDir, { recursive: true });
+    return userDataDir;
   }
   return path.join(rootDir, "data");
 }
 
 function findPythonExecutable(rootDir) {
   const isWin = process.platform === "win32";
+  const localApp = process.env.LOCALAPPDATA || "";
   const candidates = [
     path.join(rootDir, "backend", ".venv", isWin ? "Scripts" : "bin", isWin ? "python.exe" : "python"),
     path.join(rootDir, "python-portable", isWin ? "python.exe" : "bin/python3"),
+    isWin ? path.join(localApp, "Programs", "Python", "Python312", "python.exe") : "",
+    isWin ? path.join(localApp, "Programs", "Python", "Python311", "python.exe") : "",
     isWin ? "python" : "python3",
-  ];
+  ].filter(Boolean);
 
   for (const candidate of candidates) {
     if (candidate === "python" || candidate === "python3") {
@@ -106,11 +113,13 @@ function startBackend(rootDir) {
     ARGON_DATA_DIR: dataDir,
     ARGON_HOST: BACKEND_HOST,
     ARGON_PORT: String(BACKEND_PORT),
+    ARGON_ENV: "desktop",
   };
 
   backendProcess = spawn(pythonExe, [backendMain], {
     cwd: path.join(rootDir, "backend"),
     env,
+    windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
 
@@ -118,12 +127,31 @@ function startBackend(rootDir) {
   backendProcess.stderr.on("data", (d) => process.stderr.write(`[backend] ${d}`));
 }
 
+function stopBackend() {
+  if (!backendProcess || backendProcess.killed) return;
+  const pid = backendProcess.pid;
+  try {
+    if (process.platform === "win32" && pid) {
+      execFileSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" });
+    } else {
+      backendProcess.kill("SIGTERM");
+    }
+  } catch {
+    try {
+      backendProcess.kill();
+    } catch {
+      // already exited
+    }
+  }
+  backendProcess = null;
+}
+
 async function createWindow(rootDir) {
   mainWindow = new BrowserWindow({
     width: 1320,
     height: 860,
-    minWidth: 960,
-    minHeight: 640,
+    minWidth: 380,
+    minHeight: 560,
     backgroundColor: "#111315",
     title: "ARGON AGENT",
     autoHideMenuBar: true,
@@ -137,12 +165,7 @@ async function createWindow(rootDir) {
   if (IS_DEV) {
     await mainWindow.loadURL("http://localhost:5173");
   } else {
-    const distIndex = path.join(rootDir, "frontend", "dist", "index.html");
-    if (fs.existsSync(distIndex)) {
-      await mainWindow.loadURL(BACKEND_URL);
-    } else {
-      await mainWindow.loadURL(BACKEND_URL);
-    }
+    await mainWindow.loadURL(BACKEND_URL);
   }
 
   mainWindow.on("closed", () => {
@@ -160,6 +183,7 @@ app.whenReady().then(async () => {
     }
     await createWindow(rootDir);
   } catch (err) {
+    stopBackend();
     dialog.showErrorBox(
       "ARGON AGENT Startup Error",
       `${err.message}\n\nEnsure Python 3.11+ and backend dependencies are installed (run scripts/install.bat).`
@@ -169,16 +193,12 @@ app.whenReady().then(async () => {
 });
 
 app.on("window-all-closed", () => {
-  if (backendProcess && !backendProcess.killed) {
-    backendProcess.kill();
-  }
+  stopBackend();
   if (process.platform !== "darwin") {
     app.quit();
   }
 });
 
 app.on("before-quit", () => {
-  if (backendProcess && !backendProcess.killed) {
-    backendProcess.kill();
-  }
+  stopBackend();
 });

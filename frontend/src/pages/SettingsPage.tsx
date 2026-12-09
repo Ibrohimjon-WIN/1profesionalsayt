@@ -1,9 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { Archive, Brain, Cloud, Download, Lock, Save, Trash2 } from "lucide-react";
-import { api, getAdminToken, getApiBase } from "../services/api";
+import { t, type LangCode } from "../i18n/translations";
+import { api, getApiBase } from "../services/api";
 import type { MemoryItem } from "../types";
 
-export const SettingsPage: React.FC<{ onStatusRefresh: () => void }> = ({ onStatusRefresh }) => {
+export const SettingsPage: React.FC<{ lang: LangCode; onStatusRefresh: () => void }> = ({
+  lang,
+  onStatusRefresh,
+}) => {
   const [settings, setSettings] = useState<any>(null);
   const [secrets, setSecrets] = useState<any>(null);
   const [cloudApiKey, setCloudApiKey] = useState("");
@@ -74,15 +78,13 @@ export const SettingsPage: React.FC<{ onStatusRefresh: () => void }> = ({ onStat
     <div className="page-container">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div>
-          <h2 className="page-title">Settings & Privacy</h2>
-          <p className="page-subtitle">
-            Configure AI routing, Cloud API keys, computer permissions, memory, and portable backups.
-          </p>
+          <h2 className="page-title">{t(lang, "settingsTitle")}</h2>
+          <p className="page-subtitle">{t(lang, "settingsSubtitle")}</p>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          {savedNotice && <span style={{ color: "var(--accent-green)", fontSize: 13 }}>{savedNotice}</span>}
+          {savedNotice && <span style={{ color: "var(--accent-green)", fontSize: 13 }}>{t(lang, "savedOk")}</span>}
           <button className="btn btn-primary" onClick={handleSaveAll}>
-            <Save size={14} /> Save Settings
+            <Save size={14} /> {t(lang, "saveSettings")}
           </button>
         </div>
       </div>
@@ -302,7 +304,7 @@ export const SettingsPage: React.FC<{ onStatusRefresh: () => void }> = ({ onStat
             <a
               className="btn"
               style={{ padding: "4px 9px", fontSize: 12, textDecoration: "none" }}
-              href={`${getApiBase()}/api/backups/download/${encodeURIComponent(b.filename)}?token=${encodeURIComponent(getAdminToken())}`}
+              href={`${getApiBase()}/api/backups/download/${encodeURIComponent(b.filename)}`}
             >
               <Download size={12} /> Download
             </a>

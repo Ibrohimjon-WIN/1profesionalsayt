@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { Play, Save, Send, Shield, Square } from "lucide-react";
+import { t, type LangCode } from "../i18n/translations";
 import { api } from "../services/api";
 
-export const TelegramPage: React.FC = () => {
+export const TelegramPage: React.FC<{ lang: LangCode }> = ({ lang }) => {
   const [status, setStatus] = useState<any>(null);
   const [logs, setLogs] = useState<any[]>([]);
   const [token, setToken] = useState("");
@@ -57,10 +58,8 @@ export const TelegramPage: React.FC = () => {
   return (
     <div className="page-container">
       <div>
-        <h2 className="page-title">Telegram Bot Integration</h2>
-        <p className="page-subtitle">
-          Control and chat with ARGON AGENT remotely via an authorized Telegram chat ID.
-        </p>
+        <h2 className="page-title">{t(lang, "telegramTitle")}</h2>
+        <p className="page-subtitle">{t(lang, "telegramSubtitle")}</p>
       </div>
 
       <div className="card">

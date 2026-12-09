@@ -60,7 +60,7 @@ class Settings(BaseSettings):
     telegram_allowed_user_ids: str = Field(default="", alias="TELEGRAM_ALLOWED_USER_IDS")
     telegram_rate_limit_per_min: int = Field(default=20, alias="TELEGRAM_RATE_LIMIT_PER_MIN")
 
-    # Secret Admin Panel Auth
+    # Hidden Web Admin Panel Auth
     admin_username: str = Field(default="admin", alias="ADMIN_USERNAME")
     admin_password: str = Field(default="", alias="ADMIN_PASSWORD")
     admin_session_secret: str = Field(default="", alias="ADMIN_SESSION_SECRET")

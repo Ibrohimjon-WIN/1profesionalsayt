@@ -33,15 +33,18 @@ def get_data_dir() -> Path:
 
 
 def get_env_file_path() -> Path:
-    """Return the active .env path, preferring root .env then config/.env."""
+    """Return the active .env path, preferring writable data dir when packaged, else root .env."""
     root = get_project_root()
     root_env = root / ".env"
     config_env = root / "config" / ".env"
+    data_env = get_data_dir() / ".env"
+    if os.environ.get("ARGON_DATA_DIR") and (data_env.exists() or not root_env.exists()):
+        return data_env
     if root_env.exists():
         return root_env
     if config_env.exists():
         return config_env
-    return root_env
+    return data_env if os.environ.get("ARGON_DATA_DIR") else root_env
 
 
 def ensure_runtime_directories() -> dict[str, Path]:

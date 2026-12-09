@@ -32,6 +32,17 @@
         ]
       },
       {
+        "from": "../backend/.venv/Lib/site-packages",
+        "to": "backend/site-packages",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/pytest/**",
+          "!**/pip/**",
+          "!**/_pytest/**"
+        ]
+      },
+      {
         "from": "../frontend/dist",
         "to": "frontend/dist"
       },

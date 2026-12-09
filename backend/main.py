@@ -8,8 +8,11 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-# Ensure `app` package resolves regardless of current working directory
+# Ensure `app` package and bundled site-packages resolve regardless of cwd
 BACKEND_DIR = Path(__file__).resolve().parent
+SITE_PACKAGES_DIR = BACKEND_DIR / "site-packages"
+if SITE_PACKAGES_DIR.exists() and str(SITE_PACKAGES_DIR) not in sys.path:
+    sys.path.insert(0, str(SITE_PACKAGES_DIR))
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
